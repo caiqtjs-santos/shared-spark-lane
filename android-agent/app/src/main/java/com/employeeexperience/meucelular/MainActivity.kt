@@ -5,7 +5,6 @@ import android.app.admin.DevicePolicyManager
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
-import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -34,14 +33,13 @@ import java.net.UnknownHostException
  * campo para colar o link/token de ativação (o mesmo link que aparece no
  * painel web, em /instalar/<token>) e chama de verdade
  * POST /api/public/agent/enroll. Depois de ativado, mostra o status e sobe
- * o SessionWatcherService, que é quem mantém o aviso de sessão ativa
- * funcionando mesmo com o app em segundo plano.
+ * o SessionWatcherService, que é quem roda o navegador do aparelho
+ * (WebBrowserController) quando há sessão, mesmo com o app em segundo plano.
  *
- * Também é trazida para frente automaticamente pela SessionWatcherService
- * (via EXTRA_AUTO_REQUEST_CAPTURE) quando existe sessão ativa e a captura
- * de tela ainda não está rodando - só uma Activity em primeiro plano pode
- * disparar o diálogo de permissão de MediaProjection, um Service sozinho
- * não consegue (ver handleAutoRequestCapture).
+ * No modelo "o celular É o navegador" (20/12/2026) NÃO há mais permissão de
+ * captura de tela por sessão. A única permissão de sistema que o acesso
+ * remoto exige é "aparecer sobre outros apps" (SYSTEM_ALERT_WINDOW), pedida
+ * uma vez no enrollment (ver requestOverlayPermissionIfNeeded).
  */
 class MainActivity : AppCompatActivity() {
 
@@ -86,10 +84,10 @@ class MainActivity : AppCompatActivity() {
 
         if (deviceStore.isEnrolled) {
             startSessionWatcher()
+            requestOverlayPermissionIfNeeded()
         }
 
         handleActivationDeepLink(intent)
-        handleAutoRequestCapture(intent)
     }
 
     /**
@@ -129,20 +127,6 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleActivationDeepLink(intent)
-        handleAutoRequestCapture(intent)
-    }
-
-    /**
-     * Atendido quando a SessionWatcherService traz esta tela para frente
-     * (ver SessionWatcherService.requestCaptureViaMainActivity) porque
-     * detectou uma sessão ativa e a captura de tela ainda não está rodando.
-     * Dispara direto o diálogo de permissão do Android - é esse diálogo do
-     * próprio sistema que serve de consentimento visível aqui.
-     */
-    private fun handleAutoRequestCapture(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_AUTO_REQUEST_CAPTURE, false) != true) return
-        if (!deviceStore.isEnrolled) return
-        requestScreenCapturePermission()
     }
 
     /**
@@ -166,9 +150,9 @@ class MainActivity : AppCompatActivity() {
         if (deviceStore.isEnrolled) {
             groupEnroll.visibility = View.GONE
             groupEnrolled.visibility = View.VISIBLE
-            textStatus.text = "Aparelho ativado. Aparelho gerenciado pela empresa - a notificação " +
-                "permanente mostra sempre que uma sessão de acesso está ativa."
-            textSessionStatus.text = "Consultando status da sessão a cada 15s (ver notificação)."
+            textStatus.text = "Aparelho ativado e gerenciado pela empresa. O acesso remoto roda " +
+                "em segundo plano; nada do que é acessado aparece nesta tela."
+            textSessionStatus.text = "Consultando o painel a cada 15s. Uma sessão é aberta pelo dono no painel."
         } else {
             groupEnroll.visibility = View.VISIBLE
             groupEnrolled.visibility = View.GONE
@@ -289,11 +273,11 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, "Aparelho ativado.", Toast.LENGTH_SHORT).show()
                 renderEnrollmentState()
                 startSessionWatcher()
-                // Aparelho já em uso (não virou "dono do aparelho"): o Android
-                // bloqueia a Acessibilidade por trás de "Configurações
-                // restritas", então controlar a tela depende de um passo
-                // manual. Guiamos esse passo aqui; ver a tela não precisa dele.
-                if (!deviceOwner) showAccessibilityGuide()
+                // O navegador do aparelho roda numa janela de sobreposição, que
+                // exige a permissão "aparecer sobre outros apps". Pedimos já no
+                // enrollment, uma única vez — vale tanto para ver quanto para
+                // controlar, com ou sem Device Owner.
+                requestOverlayPermissionIfNeeded()
             } catch (e: Exception) {
                 val message = when (e) {
                     is UnknownHostException, is SocketTimeoutException, is ConnectException ->
@@ -329,45 +313,41 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Guia do passo manual de Acessibilidade para aparelho já em uso (sem
-     * Device Owner). No Android 13+, ativar a Acessibilidade de um app
-     * instalado fora da Play Store fica atrás de "Configurações restritas",
-     * e NÃO há Intent/Action documentada que pule direto para esse item do
-     * menu de 3 pontinhos (⋮) - quem toca nele é a própria pessoa. Então o
-     * que dá para automatizar é abrir a tela de "Informações do app"
-     * (ACTION_APPLICATION_DETAILS_SETTINGS); o resto é instrução em texto.
-     * Só aparece quando o aparelho ativou sem virar "dono do aparelho".
+     * O navegador do aparelho é um WebView numa janela de sobreposição
+     * (TYPE_APPLICATION_OVERLAY), que no Android 6+ exige a permissão especial
+     * "aparecer sobre outros apps" (SYSTEM_ALERT_WINDOW). Sem ela, o
+     * WebBrowserController não consegue montar a janela e nenhum frame é
+     * enviado. Não há diálogo de runtime para essa permissão: o caminho
+     * documentado é abrir a tela ACTION_MANAGE_OVERLAY_PERMISSION e a pessoa
+     * liga a chave. Só pedimos se ainda não estiver concedida.
      */
-    private fun showAccessibilityGuide() {
+    private fun requestOverlayPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        if (Settings.canDrawOverlays(this)) return
         AlertDialog.Builder(this)
-            .setTitle("Falta um passo para controlar a tela")
+            .setTitle("Falta uma permissão")
             .setMessage(
-                "Este celular já estava em uso, então o Android pede para liberar a Acessibilidade " +
-                    "manualmente antes de o app poder controlar a tela. (Só ver a tela não precisa " +
-                    "disso.)\n\n" +
-                    "Na tela de \"Informações do app\" que vai abrir:\n" +
-                    "1. Toque no menu de 3 pontinhos (⋮), no canto superior.\n" +
-                    "2. Toque em \"Permitir configurações restritas\".\n" +
-                    "3. Volte, abra Acessibilidade e ative \"Gestão Corporativa\".\n\n" +
-                    "Se o menu de 3 pontinhos não aparecer, a Acessibilidade já está liberada - é só " +
-                    "ativá-la.",
+                "Para o acesso remoto funcionar, o app precisa da permissão \"Aparecer sobre " +
+                    "outros apps\". Vamos abrir essa tela — ligue a chave para \"Gestão " +
+                    "Corporativa\" e volte.",
             )
-            .setPositiveButton("Abrir Informações do app") { _, _ -> openAppDetailsSettings() }
+            .setPositiveButton("Abrir") { _, _ -> openOverlaySettings() }
             .setNegativeButton("Agora não", null)
             .show()
     }
 
-    /** Abre a tela de "Informações do app" deste app nas Configurações. */
-    private fun openAppDetailsSettings() {
+    /** Abre a tela do sistema onde se concede "aparecer sobre outros apps". */
+    private fun openOverlaySettings() {
         try {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", packageName, null)
-            }
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.fromParts("package", packageName, null),
+            )
             startActivity(intent)
         } catch (e: Exception) {
             Toast.makeText(
                 this,
-                "Abra manualmente: Configurações > Apps > Gestão Corporativa.",
+                "Abra manualmente: Configurações > Apps > acesso especial > Aparecer sobre outros apps.",
                 Toast.LENGTH_LONG,
             ).show()
         }
@@ -402,32 +382,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Mostra o diálogo nativo do Android pedindo permissão de captura de
-     * tela. Chamado automaticamente por handleAutoRequestCapture quando a
-     * SessionWatcherService detecta sessão ativa.
-     */
-    fun requestScreenCapturePermission() {
-        val projectionManager =
-            getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        @Suppress("DEPRECATION")
-        startActivityForResult(
-            projectionManager.createScreenCaptureIntent(),
-            REQUEST_CODE_SCREEN_CAPTURE,
-        )
-    }
-
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_CODE_SCREEN_CAPTURE && data != null) {
-            val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
-                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
-                putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
-            }
-            startForegroundService(serviceIntent)
-        }
-
         if (requestCode == REQUEST_CODE_DEVICE_OWNER_PROVISIONING) {
             val token = pendingEnrollToken
             pendingEnrollToken = null
@@ -458,9 +415,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        const val REQUEST_CODE_SCREEN_CAPTURE = 100
         const val REQUEST_CODE_NOTIFICATIONS = 200
         const val REQUEST_CODE_DEVICE_OWNER_PROVISIONING = 300
-        const val EXTRA_AUTO_REQUEST_CAPTURE = "autoRequestCapture"
     }
 }

@@ -172,11 +172,15 @@ class ApiClient(private val baseUrl: String = BASE_URL) {
                 val item = arr.getJSONObject(i)
                 PendingInput(
                     kind = item.getString("kind"),
-                    x = item.getDouble("x").toFloat(),
-                    y = item.getDouble("y").toFloat(),
-                    x2 = if (item.isNull("x2")) null else item.getDouble("x2").toFloat(),
-                    y2 = if (item.isNull("y2")) null else item.getDouble("y2").toFloat(),
-                    durationMs = if (item.isNull("durationMs")) null else item.getLong("durationMs"),
+                    // x/y são obrigatórios só para tap/swipe. Para navigate/type
+                    // o backend pode não mandá-los: default 0 nesse caso.
+                    x = if (item.isNull("x")) 0f else item.optDouble("x", 0.0).toFloat(),
+                    y = if (item.isNull("y")) 0f else item.optDouble("y", 0.0).toFloat(),
+                    x2 = if (item.isNull("x2")) null else item.optDouble("x2").toFloat(),
+                    y2 = if (item.isNull("y2")) null else item.optDouble("y2").toFloat(),
+                    durationMs = if (item.isNull("durationMs")) null else item.optLong("durationMs"),
+                    text = if (item.isNull("text")) null else item.optString("text", null),
+                    url = if (item.isNull("url")) null else item.optString("url", null),
                 )
             }
         }
@@ -213,6 +217,10 @@ class ApiClient(private val baseUrl: String = BASE_URL) {
         val x2: Float?,
         val y2: Float?,
         val durationMs: Long?,
+        // Preenchidos só para kinds "type" (text) e "navigate" (url). O backend
+        // atual ainda não os envia; o parser os trata como opcionais.
+        val text: String? = null,
+        val url: String? = null,
     )
 
     companion object {
