@@ -26,8 +26,11 @@ import kotlinx.coroutines.launch
  *  - heartbeat (bateria/online);
  *  - sessão ativa: quando o dono abre uma sessão no painel, sobe o
  *    WebBrowserController (WebView invisível que renderiza a web, captura por
- *    draw() e recebe toques) e o derruba quando a sessão fecha;
- *  - comandos do TI (bloquear/reiniciar/apagar), com ou sem sessão.
+ *    draw() e recebe toques) e o derruba quando a sessão fecha.
+ *
+ * Os comandos administrativos (bloquear/reiniciar/apagar) foram removidos
+ * junto com o Device Admin (decisão de 21/12/2026, ver roadmap.md) e voltarão
+ * só pelo caminho de Android Enterprise.
  *
  * ACESSO SILENCIOSO (decisão do dono): NÃO existe mais a notificação de ALTA
  * prioridade "Toque para liberar a tela" nem o diálogo de MediaProjection por
@@ -42,14 +45,12 @@ class SessionWatcherService : Service() {
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private lateinit var deviceStore: DeviceStore
     private val apiClient = ApiClient()
-    private lateinit var commandExecutor: DeviceCommandExecutor
     private lateinit var browser: WebBrowserController
     private var lastActive: Boolean? = null
 
     override fun onCreate() {
         super.onCreate()
         deviceStore = DeviceStore(this)
-        commandExecutor = DeviceCommandExecutor(this)
         browser = WebBrowserController(this)
     }
 
@@ -74,15 +75,6 @@ class SessionWatcherService : Service() {
                 onSession(session, deviceId, deviceSecret)
             } catch (e: Exception) {
                 // Rede instável é esperado — tenta de novo no próximo ciclo.
-            }
-
-            // Comandos do TI em bloco próprio: rodam com ou sem sessão (aparelho
-            // perdido = sem sessão aberta) e uma falha acima não impede de buscá-los.
-            try {
-                val commands = apiClient.fetchPendingCommands(deviceId, deviceSecret)
-                for (kind in commands) commandExecutor.execute(kind)
-            } catch (e: Exception) {
-                // Mesmo tratamento.
             }
 
             delay(POLL_INTERVAL_MS)

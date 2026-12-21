@@ -31,18 +31,17 @@ class ApiClient(private val baseUrl: String = BASE_URL) {
 
     /**
      * Troca o token de ativação (do link /instalar/<token>) por um segredo
-     * permanente do aparelho. `deviceOwner` reflete se o Android concedeu
-     * "dono do aparelho" a este app NESTE enrollment (ver
-     * MainActivity.requestDeviceOwnerProvisioning) - o painel usa isso pra
-     * decidir se mostra os comandos remotos (bloquear/reiniciar/apagar)
-     * pra este aparelho específico.
+     * permanente do aparelho. No modelo "o celular É o navegador" o app não
+     * vira mais Device Owner, então sempre envia deviceOwner=false (o backend
+     * mantém o campo; o painel esconde os comandos administrativos quando é
+     * false).
      */
     @Throws(IOException::class, ApiException::class)
-    fun enroll(enrollmentToken: String, model: String, deviceOwner: Boolean): EnrollResult {
+    fun enroll(enrollmentToken: String, model: String): EnrollResult {
         val body = JSONObject().apply {
             put("enrollmentToken", enrollmentToken)
             put("model", model)
-            put("deviceOwner", deviceOwner)
+            put("deviceOwner", false)
         }.toString().toRequestBody(jsonMediaType)
 
         val request = Request.Builder()
@@ -62,10 +61,8 @@ class ApiClient(private val baseUrl: String = BASE_URL) {
 
     /**
      * Avisa que o app está vivo, com o nível de bateria atual. screenWidth/
-     * screenHeight são opcionais e só mandados quando a captura de tela
-     * acabou de começar (ver ScreenCaptureService.startCapture) - é o jeito
-     * mais confiável de saber a resolução real, já que pode diferir do que
-     * foi reportado no enrollment (rotação, densidade, etc.).
+     * screenHeight são opcionais (hoje não enviados) e ficam disponíveis caso
+     * o navegador precise reportar o tamanho real do frame ao painel.
      */
     @Throws(IOException::class)
     fun heartbeat(
@@ -183,28 +180,6 @@ class ApiClient(private val baseUrl: String = BASE_URL) {
                     url = if (item.isNull("url")) null else item.optString("url", null),
                 )
             }
-        }
-    }
-
-    /**
-     * Comandos administrativos pendentes (lock/reboot/wipe) mandados pelo TI -
-     * ver src/routes/api/public/agent/commands.ts. Cada chamada já marca como
-     * entregues os itens retornados: quem chama deve executar na hora.
-     */
-    @Throws(IOException::class, ApiException::class)
-    fun fetchPendingCommands(deviceId: String, deviceSecret: String): List<String> {
-        val request = Request.Builder()
-            .url("$baseUrl/api/public/agent/commands")
-            .header("x-device-id", deviceId)
-            .header("x-device-secret", deviceSecret)
-            .get()
-            .build()
-
-        client.newCall(request).execute().use { response ->
-            val json = JSONObject(response.body?.string() ?: "{}")
-            if (!response.isSuccessful) throw ApiException(json.optString("error", "Falha ao consultar comandos (${response.code})"))
-            val arr = json.optJSONArray("commands") ?: return emptyList()
-            return (0 until arr.length()).map { i -> arr.getJSONObject(i).getString("kind") }
         }
     }
 

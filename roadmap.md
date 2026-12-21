@@ -63,6 +63,15 @@
 
 - FEITO (20/12/2026): Edge Function `gateway-cofre` publicada no Supabase (estava 404). Cofre em modo stub de ponta a ponta (registra a pessoa, `simulated=true`) até o Vaultwarden subir. Verificação ao vivo no mesmo dia confirmou também que `gateway` responde com a `service_role` injetada (10 aparelhos no banco) — o antigo bloqueio "cadastrar `MEUCELULAR_SERVICE_ROLE_KEY` no Lovable" está OBSOLETO desde a migração para Edge Functions (24/10).
 
+- FEITO (20/12/2026): agente reescrito para o modelo "o celular É o navegador" (APK v0.2.0). Novo `WebBrowserController` (WebView em janela de sobreposição invisível, captura por `draw()`, toque por `dispatchTouchEvent`); `ScreenCaptureService` e `RemoteAccessibilityService` removidos; `SessionWatcherService` virou o serviço único com notificação `IMPORTANCE_MIN`. Build do GitHub Actions passou.
+
+- DECISÃO (21/12/2026): **limpeza de credibilidade — o app deixa de pedir Device Admin e remove código morto, pra parar de acender o alerta de stalkerware do Play Protect** (motivo: no teste em aparelho real o Play Protect pediu pra ser DESATIVADO antes de instalar — o caminho "duro", típico de app de monitoramento). APK v0.2.1.
+  - Removido o aparato de Device Owner/Device Admin: `DeviceOwnerReceiver`, `DeviceCommandExecutor`, `EnrollmentManager`, o fluxo `ACTION_PROVISION_MANAGED_DEVICE` no `MainActivity`, a permissão `BIND_DEVICE_ADMIN` e o `device_admin_receiver.xml`. Era o maior gatilho do Play Protect e, por nossa decisão de 23/10, num aparelho já em uso ele nem conseguia ser concedido — ou seja, lock/reiniciar/apagar quase nunca ligavam na prática.
+  - Removido o push FCM, que estava 100% morto (biblioteca `firebase-messaging` sem `google-services.json` nem plugin): `FcmListenerService`, a dependência Gradle e a permissão `com.google.android.c2dm.permission.RECEIVE`.
+  - Removida a permissão `BATTERY_STATS` (protegida, inutilizável por app normal; a bateria já é lida via `BatteryManager` sem permissão).
+  - Resultado: permissões sobram num conjunto normal de acesso remoto (INTERNET, FOREGROUND_SERVICE[+DATA_SYNC], SYSTEM_ALERT_WINDOW, WAKE_LOCK, POST_NOTIFICATIONS). Um único componente ativo (MainActivity + SessionWatcherService).
+  - LIMITE que NÃO muda: o Play Protect ainda avisa "app não verificado" pra QUALQUER APK de fora da loja (o aviso leve, de "instalar mesmo assim"). Eliminar de vez isso e trazer de volta lock/apagar = distribuição por **Android Enterprise / Managed Google Play** (fora do código).
+
 
 ## Bloqueando agora
 - [ ] **Banco novo (brazmbstdzinxgdydxlk) criado e com as migrations aplicadas, mas ainda não é o banco em uso de verdade:**

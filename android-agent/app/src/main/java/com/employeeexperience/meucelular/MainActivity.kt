@@ -1,9 +1,6 @@
 package com.employeeexperience.meucelular
 
-import android.app.Activity
-import android.app.admin.DevicePolicyManager
 import android.content.ClipboardManager
-import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -43,7 +40,6 @@ import java.net.UnknownHostException
  */
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var enrollmentManager: EnrollmentManager
     private lateinit var deviceStore: DeviceStore
     private val apiClient = ApiClient()
     private val scope = CoroutineScope(Dispatchers.Main + Job())
@@ -56,16 +52,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var textSessionStatus: TextView
     private lateinit var buttonDeactivate: Button
 
-    // Token guardado enquanto aguarda o resultado da tela nativa de "virar
-    // dono do aparelho" (ver requestDeviceOwnerProvisioning) - o ativar só
-    // continua depois que essa tela volta com sucesso.
-    private var pendingEnrollToken: String? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        enrollmentManager = EnrollmentManager(this)
         deviceStore = DeviceStore(this)
 
         textStatus = findViewById(R.id.textStatus)
@@ -180,94 +170,25 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // Sem isto, o Android bloqueia a permissão de Acessibilidade mais
-        // adiante ("Configurações restritas" do Android 13+, exigida para
-        // qualquer app instalado por fora da Play Store). Virar "dono do
-        // aparelho" tira o app dessa categoria - ver
-        // requestDeviceOwnerProvisioning() e DeviceOwnerReceiver. Só é
-        // possível enquanto o aparelho não tem nenhuma conta configurada,
-        // por isso precisa acontecer logo no primeiro toque em "Ativar",
-        // antes de qualquer outra coisa.
-        if (!isDeviceOwner() && canTryDeviceOwnerProvisioning()) {
-            pendingEnrollToken = token
-            buttonActivate.isEnabled = false
-            buttonActivate.text = "Confirmando gestão do aparelho..."
-            requestDeviceOwnerProvisioning()
-            return
-        }
-
-        // Já é dono do aparelho (deviceOwner = true), ou o Android não permite
-        // virar agora (aparelho já em uso/configurado): segue direto para a
-        // ativação, sem mostrar a tela de sistema "já está configurado".
-        proceedToEnroll(token, deviceOwner = isDeviceOwner())
+        proceedToEnroll(token)
     }
 
     /**
-     * Pergunta ao próprio Android se dá para iniciar o provisionamento de
-     * "dono do aparelho" neste momento. Em aparelho que já passou do
-     * assistente de configuração o Android responde que não - e antes só
-     * descobríamos isso abrindo uma tela de sistema ("O dispositivo já está
-     * configurado... contate o administrador de TI") que parecia um erro.
-     * Se não for possível saber, tenta o fluxo nativo como antes.
+     * No modelo "o celular É o navegador" o app NÃO pede mais Device Admin /
+     * "dono do aparelho" (decisão de 21/12/2026, ver roadmap.md): aquele fluxo
+     * era o maior gatilho de alerta de stalkerware do Play Store e, num
+     * aparelho já em uso, nem conseguia ser concedido. Comandos administrativos
+     * (bloquear/reiniciar/apagar) voltarão depois só pelo caminho correto de
+     * Android Enterprise. A ativação aqui é só: trocar o token pelo segredo do
+     * aparelho e subir o serviço do agente.
      */
-    private fun canTryDeviceOwnerProvisioning(): Boolean {
-        return try {
-            val dpm = getSystemService(DevicePolicyManager::class.java) ?: return false
-            dpm.isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE)
-        } catch (e: Exception) {
-            true
-        }
-    }
-
-    private fun isDeviceOwner(): Boolean {
-        val dpm = getSystemService(DevicePolicyManager::class.java)
-        return dpm?.isDeviceOwnerApp(packageName) == true
-    }
-
-    /**
-     * Abre a tela nativa do Android perguntando se este app pode gerenciar
-     * o aparelho - é a MESMA tela que aparece hoje no fluxo por QR code
-     * (Android Enterprise), só que disparada pelo próprio app já instalado,
-     * em vez de durante o assistente de configuração inicial. Documentado
-     * pelo próprio Android: https://developer.android.com/work/dpc/build-dpc
-     * ("ACTION_PROVISION_MANAGED_DEVICE... if your app is already installed
-     * on the device"). Só funciona em aparelho sem nenhuma conta
-     * configurada ainda (o mesmo requisito que já vale pro QR).
-     */
-    private fun requestDeviceOwnerProvisioning() {
-        val intent = Intent(DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE).apply {
-            putExtra(
-                DevicePolicyManager.EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME,
-                ComponentName(this@MainActivity, DeviceOwnerReceiver::class.java),
-            )
-        }
-        if (intent.resolveActivity(packageManager) != null) {
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, REQUEST_CODE_DEVICE_OWNER_PROVISIONING)
-        } else {
-            // Aparelho não tem o provisionamento nativo disponível nesta
-            // ROM - segue sem Device Owner, igual ao caso de aparelho já
-            // com conta configurada (ver onActivityResult).
-            pendingEnrollToken?.let { proceedToEnroll(it, deviceOwner = false) }
-        }
-    }
-
-    /**
-     * DECISÃO (23/10/2026, ver roadmap.md): aparelho já em uso (com conta
-     * configurada) não consegue virar Device Owner de nenhum jeito sem
-     * reset de fábrica - é um limite do Android, não de código. Em vez de
-     * travar a ativação nesse caso, o enrollment segue mesmo assim, só sem
-     * os comandos remotos administrativos (ver `deviceOwner` em
-     * ApiClient.enroll e o painel, que esconde esses botões quando
-     * `devices.device_owner` é false).
-     */
-    private fun proceedToEnroll(token: String, deviceOwner: Boolean) {
+    private fun proceedToEnroll(token: String) {
         buttonActivate.isEnabled = false
         buttonActivate.text = "Ativando..."
 
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { enrollWithRetry(token, deviceOwner) }
+                val result = withContext(Dispatchers.IO) { enrollWithRetry(token) }
                 deviceStore.deviceId = result.deviceId
                 deviceStore.deviceSecret = result.deviceSecret
                 Toast.makeText(this@MainActivity, "Aparelho ativado.", Toast.LENGTH_SHORT).show()
@@ -275,8 +196,7 @@ class MainActivity : AppCompatActivity() {
                 startSessionWatcher()
                 // O navegador do aparelho roda numa janela de sobreposição, que
                 // exige a permissão "aparecer sobre outros apps". Pedimos já no
-                // enrollment, uma única vez — vale tanto para ver quanto para
-                // controlar, com ou sem Device Owner.
+                // enrollment, uma única vez.
                 requestOverlayPermissionIfNeeded()
             } catch (e: Exception) {
                 val message = when (e) {
@@ -299,11 +219,11 @@ class MainActivity : AppCompatActivity() {
      * (token inválido, aparelho já ativado...) não é repetido: é o mesmo
      * resultado todas as vezes. Roda fora da thread principal.
      */
-    private fun enrollWithRetry(token: String, deviceOwner: Boolean): ApiClient.EnrollResult {
+    private fun enrollWithRetry(token: String): ApiClient.EnrollResult {
         var lastError: IOException? = null
         for (attempt in 1..3) {
             try {
-                return apiClient.enroll(token, model = Build.MODEL ?: "desconhecido", deviceOwner = deviceOwner)
+                return apiClient.enroll(token, model = Build.MODEL ?: "desconhecido")
             } catch (e: IOException) {
                 lastError = e
                 if (attempt < 3) Thread.sleep(2_000)
@@ -382,33 +302,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    @Suppress("DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_CODE_DEVICE_OWNER_PROVISIONING) {
-            val token = pendingEnrollToken
-            pendingEnrollToken = null
-            if (token == null) {
-                buttonActivate.isEnabled = true
-                buttonActivate.text = "Ativar este aparelho"
-            } else if (resultCode == Activity.RESULT_OK) {
-                proceedToEnroll(token, deviceOwner = true)
-            } else {
-                // Cancelado/recusado - normalmente porque este aparelho já
-                // tinha conta configurada (aparelho já em uso, não um
-                // aparelho novo). Não é um erro a ser travado aqui: a
-                // ativação segue, só em modo limitado (ver proceedToEnroll).
-                Toast.makeText(
-                    this,
-                    "Este aparelho já tinha conta configurada, então vai ativar sem bloqueio/" +
-                        "reinício/apagar remotos - ver e controlar a tela continuam disponíveis.",
-                    Toast.LENGTH_LONG,
-                ).show()
-                proceedToEnroll(token, deviceOwner = false)
-            }
-        }
-    }
-
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
@@ -416,6 +309,5 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val REQUEST_CODE_NOTIFICATIONS = 200
-        const val REQUEST_CODE_DEVICE_OWNER_PROVISIONING = 300
     }
 }
