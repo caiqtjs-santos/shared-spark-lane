@@ -118,3 +118,30 @@
 - [ ] Endpoint POST /api/devices/:id/push-token
 - [ ] Validar reset de senha do Device Owner em hardware real
 - [ ] Excluir as duas contas de teste (TI 100101, profissional 200200)
+
+## 21/12/2026 — CAMINHO C: acesso remoto VISÍVEL ao aparelho real (FEITO/em validação)
+Decisão do dono após análise profunda (ver analise-sistema.md e comparacao-B-vs-C.md):
+descartados A (cabo, "arcaico"), B (ROM AOSP — quebra apps de banco via Play
+Integrity e também precisa de cabo) e "celular na nuvem" (Android virtual não roda
+banco — MEETS_VIRTUAL_INTEGRITY, nunca DEVICE). Objetivo cravado pelo dono:
+**aparelho REAL da pessoa, com os apps/logins existentes, sessão VISÍVEL.**
+- [x] Agente reescrito: espelha a TELA REAL (MediaProjection → VirtualDisplay →
+      ImageReader → JPEG) em vez do WebView invisível. `ScreenCaptureController.kt`.
+- [x] Input na tela real por `RemoteInputService` (AccessibilityService): tap/swipe
+      (dispatchGesture), digitar (ACTION_SET_TEXT no campo em foco), voltar/home
+      (performGlobalAction). Substitui dispatchTouchEvent no WebView.
+- [x] `SessionWatcherService` mantém a MediaProjection viva entre sessões; foreground
+      `mediaProjection|dataSync`; indicador de transmissão do sistema fica visível.
+- [x] `MainActivity`: botão "Permitir acesso remoto" (consentimento de captura +
+      habilitar Acessibilidade). Removido overlay/SYSTEM_ALERT_WINDOW.
+- [x] Painel: removida a barra de URL/navegar/recarregar (eram do modelo navegador);
+      ficou tocar/arrastar + Voltar + digitar no campo em foco.
+- [x] APK v0.3.0 (versionCode 6) compilado e assinado pelo Actions, publicado em
+      public/app/meu-celular-agente.apk.
+- [ ] **Publicar o site no Lovable** para o painel novo (controles da tela real) ir ao ar.
+- [ ] Validar em aparelho real: instalar o APK v0.3.0, "Permitir acesso remoto"
+      (aceitar captura + ligar Acessibilidade), abrir sessão no painel e conferir
+      tela/toque/digitação. Testar banco a banco o FLAG_SECURE (alguns apps de banco
+      podem aparecer em preto durante a transmissão — proteção do próprio banco).
+- Limite mantido: sessão consentida/visível; sem derrubar Play Integrity/FLAG_SECURE;
+  2º fator sempre do operador, ao vivo.
