@@ -322,16 +322,6 @@ function InstalarPage() {
                 </div>
               )}
 
-              <div className="mt-3 rounded-lg border border-border bg-muted/40 px-3 py-3 text-xs text-muted-foreground">
-                <p className="font-medium text-foreground">
-                  Se o arquivo baixar e sumir sozinho
-                </p>
-                <p className="mt-1">
-                  É o Play Protect apagando um app que ele não conhece. No aplicativo Play Store,
-                  toque na sua foto → Play Protect → engrenagem, desligue "Melhorar detecção de apps
-                  nocivos" e baixe de novo. É um app da própria empresa, autorizado pelo TI.
-                </p>
-              </div>
             </>
           )}
         </div>
