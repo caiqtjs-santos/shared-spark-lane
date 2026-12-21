@@ -16,17 +16,15 @@ import { toast } from "sonner";
 export type MirrorMode = "visualizacao" | "controle";
 
 /**
- * Comandos que o painel manda em modo "controle". Além de tocar/arrastar a
- * tela, dirige o navegador do aparelho (navegar/digitar/voltar/recarregar) —
- * ver device-input.schema.ts e WebBrowserController no app.
+ * Comandos que o painel manda em modo "controle" para a TELA REAL do aparelho
+ * (Caminho C): tocar/arrastar, digitar no campo em foco e voltar — injetados
+ * pelo RemoteInputService no app. Ver device-input.schema.ts.
  */
 export type MirrorInput =
   | { kind: "tap"; x: number; y: number }
   | { kind: "swipe"; x: number; y: number; x2: number; y2: number; durationMs?: number }
-  | { kind: "navigate"; url: string }
   | { kind: "type"; text: string }
-  | { kind: "back" }
-  | { kind: "reload" };
+  | { kind: "back" };
 
 export interface MirrorSource {
   /** Chave de cache do polling de frames (uma por aparelho). */
@@ -206,8 +204,7 @@ function ScreenView({
   // altas (a maioria dos celulares atuais) deslocavam o toque na horizontal.
   const [frameAspect, setFrameAspect] = useState<number | null>(null);
 
-  // Barra de endereço e teclado do navegador do aparelho (modo controle).
-  const [urlInput, setUrlInput] = useState("");
+  // Campo de digitação para o campo em foco na tela do aparelho (modo controle).
   const [typeInput, setTypeInput] = useState("");
 
   function fractionFromEvent(e: ReactPointerEvent<HTMLDivElement>) {
@@ -248,52 +245,21 @@ function ScreenView({
   return (
     <div className="space-y-2">
       {mode === "controle" && (
-        <>
-          {/* Barra de endereço: navega o WebView do aparelho. */}
-          <form
-            className="flex items-center gap-1"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const u = urlInput.trim();
-              if (u.length === 0) return;
-              sendInput.mutate({ kind: "navigate", url: u });
-            }}
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="px-3"
+            aria-label="Voltar"
+            onClick={() => sendInput.mutate({ kind: "back" })}
           >
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="px-2"
-              aria-label="Voltar"
-              onClick={() => sendInput.mutate({ kind: "back" })}
-            >
-              ◀
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="px-2"
-              aria-label="Recarregar"
-              onClick={() => sendInput.mutate({ kind: "reload" })}
-            >
-              ⟳
-            </Button>
-            <input
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="Endereço (ex.: banco.com.br)"
-              inputMode="url"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
-            />
-            <Button type="submit" size="sm" className="px-3">
-              Ir
-            </Button>
-          </form>
-        </>
+            ◀ Voltar
+          </Button>
+          <span className="text-[11px] text-muted-foreground">
+            Toque e arraste direto na tela abaixo para controlar.
+          </span>
+        </div>
       )}
 
       <div
@@ -324,11 +290,12 @@ function ScreenView({
           {aparelhoOnline(lastSeenAt) ? (
             <>
               <span className="font-medium text-white/90">
-                Aparelho online, carregando a tela do navegador...
+                Aparelho online, aguardando a tela...
               </span>
               <span>
-                Se não aparecer em alguns segundos, confira no app do aparelho a permissão
-                &quot;Aparecer sobre outros apps&quot;.
+                No app do aparelho, toque em &quot;Permitir acesso remoto&quot; e aceite o
+                compartilhamento de tela. O indicador de transmissão fica visível enquanto a
+                sessão estiver ativa.
               </span>
             </>
           ) : (
