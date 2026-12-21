@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { callGateway } from "@/lib/backend/gateway.server";
+import { deviceInputBase, deviceInputMessage, deviceInputRefine } from "@/lib/device-input.schema";
 import { z } from "zod";
 
 /**
@@ -99,22 +100,7 @@ export const getDeviceFrameUrlByToken = createServerFn({ method: "GET" })
 /** Toque/arraste feito pelo profissional sobre o frame (modo "controle"). */
 export const sendDeviceInputByToken = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
-    parseInput(
-      z
-        .object({
-          token: tokenSchema,
-          kind: z.enum(["tap", "swipe"]),
-          x: z.number().min(0).max(1),
-          y: z.number().min(0).max(1),
-          x2: z.number().min(0).max(1).optional(),
-          y2: z.number().min(0).max(1).optional(),
-          durationMs: z.number().int().positive().max(5000).optional(),
-        })
-        .refine((v) => v.kind === "tap" || (v.x2 != null && v.y2 != null), {
-          message: "Arrastar precisa do ponto final (x2, y2).",
-        }),
-      input,
-    ),
+    parseInput(deviceInputBase.extend({ token: tokenSchema }).refine(deviceInputRefine, { message: deviceInputMessage }), input),
   )
   .handler(async ({ data }) => {
     return callGateway<{ ok: true }>(
@@ -127,6 +113,8 @@ export const sendDeviceInputByToken = createServerFn({ method: "POST" })
         x2: data.x2,
         y2: data.y2,
         durationMs: data.durationMs,
+        text: data.text,
+        url: data.url,
       },
       LINK,
     );

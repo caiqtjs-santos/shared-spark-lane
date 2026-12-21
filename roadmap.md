@@ -72,6 +72,11 @@
   - Resultado: permissões sobram num conjunto normal de acesso remoto (INTERNET, FOREGROUND_SERVICE[+DATA_SYNC], SYSTEM_ALERT_WINDOW, WAKE_LOCK, POST_NOTIFICATIONS). Um único componente ativo (MainActivity + SessionWatcherService).
   - LIMITE que NÃO muda: o Play Protect ainda avisa "app não verificado" pra QUALQUER APK de fora da loja (o aviso leve, de "instalar mesmo assim"). Eliminar de vez isso e trazer de volta lock/apagar = distribuição por **Android Enterprise / Managed Google Play** (fora do código).
 
+- FEITO (21/12/2026): **validação em aparelho real — o modelo "o celular É o navegador" funciona de ponta a ponta.** No painel /acesso o dono viu a tela do Google (a URL inicial do agente) renderizada pelo WebView invisível, em "modo controle", e o toque respondeu. Sem MediaProjection, sem "liberar a tela". (O Play Protect bloqueou REINSTALAR o APK v0.2.1 — ficha do pacote na nuvem; distribuição vira problema separado, resolvido por Android Enterprise.)
+
+- FEITO (21/12/2026): **painel passa a DIRIGIR o navegador do aparelho — barra de endereço + teclado + voltar/recarregar.** É o que habilita o "primeiro acesso logado": logar uma vez pelo painel e os cookies ficarem gravados no WebView. Mesmo canal `session_inputs`, novos kinds `navigate`/`type`/`back`/`reload` (migration `20261221120000`, colunas `text`/`url`, `x`/`y` agora nuláveis). Edge functions `gateway`, `gateway-link` e `gateway-agent` redeployadas (verify_jwt off; health do gateway ok, 13 aparelhos). O agente instalado (v0.2.x) JÁ sabe aplicar esses kinds — não precisa reinstalar; só publicar o frontend no Lovable.
+  - CAVEAT honesto: **login do Google dentro de WebView costuma ser recusado** ("navegador não seguro") — é o mesmo tipo de muro dos apps de banco. Para a maioria dos sites (internet banking web, e-mails próprios, sistemas internos) o login no WebView funciona e persiste via cookies; a conta Google é a exceção a testar.
+
 
 ## Bloqueando agora
 - [ ] **Banco novo (brazmbstdzinxgdydxlk) criado e com as migrations aplicadas, mas ainda não é o banco em uso de verdade:**

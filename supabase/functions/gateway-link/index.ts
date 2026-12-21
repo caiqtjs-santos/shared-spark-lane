@@ -177,7 +177,17 @@ async function getFrameUrl(db: ReturnType<typeof admin>, p: { token: string }) {
 
 async function sendInput(
   db: ReturnType<typeof admin>,
-  p: { token: string; kind: string; x: number; y: number; x2?: number; y2?: number; durationMs?: number },
+  p: {
+    token: string;
+    kind: string;
+    x?: number;
+    y?: number;
+    x2?: number;
+    y2?: number;
+    durationMs?: number;
+    text?: string;
+    url?: string;
+  },
 ) {
   const device = await deviceFromToken(db, p.token, true);
   const { data: session } = await db
@@ -193,11 +203,13 @@ async function sendInput(
     session_id: session.id,
     device_id: device.id,
     kind: p.kind,
-    x: p.x,
-    y: p.y,
+    x: p.x ?? null,
+    y: p.y ?? null,
     x2: p.x2 ?? null,
     y2: p.y2 ?? null,
     duration_ms: p.durationMs ?? null,
+    text: p.text ?? null,
+    url: p.url ?? null,
   });
   if (error) throw new AppError(error.message);
   return { ok: true };

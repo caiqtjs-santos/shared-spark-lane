@@ -15,18 +15,24 @@ import { toast } from "sonner";
 
 export type MirrorMode = "visualizacao" | "controle";
 
+/**
+ * Comandos que o painel manda em modo "controle". Além de tocar/arrastar a
+ * tela, dirige o navegador do aparelho (navegar/digitar/voltar/recarregar) —
+ * ver device-input.schema.ts e WebBrowserController no app.
+ */
+export type MirrorInput =
+  | { kind: "tap"; x: number; y: number }
+  | { kind: "swipe"; x: number; y: number; x2: number; y2: number; durationMs?: number }
+  | { kind: "navigate"; url: string }
+  | { kind: "type"; text: string }
+  | { kind: "back" }
+  | { kind: "reload" };
+
 export interface MirrorSource {
   /** Chave de cache do polling de frames (uma por aparelho). */
   queryKey: readonly unknown[];
   fetchFrameUrl: () => Promise<{ found: boolean; url: string | null }>;
-  sendInput: (input: {
-    kind: "tap" | "swipe";
-    x: number;
-    y: number;
-    x2?: number;
-    y2?: number;
-    durationMs?: number;
-  }) => Promise<unknown>;
+  sendInput: (input: MirrorInput) => Promise<unknown>;
 }
 
 export interface MirrorSession {
@@ -200,6 +206,10 @@ function ScreenView({
   // altas (a maioria dos celulares atuais) deslocavam o toque na horizontal.
   const [frameAspect, setFrameAspect] = useState<number | null>(null);
 
+  // Barra de endereço e teclado do navegador do aparelho (modo controle).
+  const [urlInput, setUrlInput] = useState("");
+  const [typeInput, setTypeInput] = useState("");
+
   function fractionFromEvent(e: ReactPointerEvent<HTMLDivElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
@@ -236,16 +246,66 @@ function ScreenView({
   }
 
   return (
-    <div
-      className="relative mx-auto w-full max-w-[220px] overflow-hidden rounded-2xl bg-black/90 select-none"
-      onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerUp}
-      style={{
-        aspectRatio: frameAspect ?? 9 / 16,
-        touchAction: mode === "controle" ? "none" : undefined,
-        cursor: mode === "controle" ? "crosshair" : "default",
-      }}
-    >
+    <div className="space-y-2">
+      {mode === "controle" && (
+        <>
+          {/* Barra de endereço: navega o WebView do aparelho. */}
+          <form
+            className="flex items-center gap-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const u = urlInput.trim();
+              if (u.length === 0) return;
+              sendInput.mutate({ kind: "navigate", url: u });
+            }}
+          >
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="px-2"
+              aria-label="Voltar"
+              onClick={() => sendInput.mutate({ kind: "back" })}
+            >
+              ◀
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="px-2"
+              aria-label="Recarregar"
+              onClick={() => sendInput.mutate({ kind: "reload" })}
+            >
+              ⟳
+            </Button>
+            <input
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              placeholder="Endereço (ex.: banco.com.br)"
+              inputMode="url"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
+            />
+            <Button type="submit" size="sm" className="px-3">
+              Ir
+            </Button>
+          </form>
+        </>
+      )}
+
+      <div
+        className="relative mx-auto w-full max-w-[220px] overflow-hidden rounded-2xl bg-black/90 select-none"
+        onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
+        style={{
+          aspectRatio: frameAspect ?? 9 / 16,
+          touchAction: mode === "controle" ? "none" : undefined,
+          cursor: mode === "controle" ? "crosshair" : "default",
+        }}
+      >
       {frame.data?.found && frame.data.url ? (
         <img
           src={frame.data.url}
@@ -264,11 +324,11 @@ function ScreenView({
           {aparelhoOnline(lastSeenAt) ? (
             <>
               <span className="font-medium text-white/90">
-                Aparelho online, mas ainda não enviou a tela.
+                Aparelho online, carregando a tela do navegador...
               </span>
               <span>
-                No celular, confirme o pedido &quot;Começar a gravar&quot; para liberar a captura.
-                Se não apareceu, abra o app no aparelho.
+                Se não aparecer em alguns segundos, confira no app do aparelho a permissão
+                &quot;Aparecer sobre outros apps&quot;.
               </span>
             </>
           ) : (
@@ -281,6 +341,29 @@ function ScreenView({
             </>
           )}
         </div>
+      )}
+      </div>
+
+      {mode === "controle" && (
+        <form
+          className="flex items-center gap-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (typeInput.length === 0) return;
+            sendInput.mutate({ kind: "type", text: typeInput });
+            setTypeInput("");
+          }}
+        >
+          <input
+            value={typeInput}
+            onChange={(e) => setTypeInput(e.target.value)}
+            placeholder="Toque no campo do site e digite aqui"
+            className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
+          />
+          <Button type="submit" size="sm" className="px-3">
+            Digitar
+          </Button>
+        </form>
       )}
     </div>
   );

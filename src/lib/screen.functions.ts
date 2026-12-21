@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/lib/backend/auth-middleware";
 import { callGateway } from "@/lib/backend/gateway.server";
+import { deviceInputBase, deviceInputMessage, deviceInputRefine } from "@/lib/device-input.schema";
 import { z } from "zod";
 
 /**
@@ -53,19 +54,9 @@ export const sendDeviceInput = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
     parseInput(
-      z
-        .object({
-          deviceId: z.string().uuid("Identificador de aparelho inválido."),
-          kind: z.enum(["tap", "swipe"]),
-          x: z.number().min(0).max(1),
-          y: z.number().min(0).max(1),
-          x2: z.number().min(0).max(1).optional(),
-          y2: z.number().min(0).max(1).optional(),
-          durationMs: z.number().int().positive().max(5000).optional(),
-        })
-        .refine((v) => v.kind === "tap" || (v.x2 != null && v.y2 != null), {
-          message: "Arrastar precisa do ponto final (x2, y2).",
-        }),
+      deviceInputBase
+        .extend({ deviceId: z.string().uuid("Identificador de aparelho inválido.") })
+        .refine(deviceInputRefine, { message: deviceInputMessage }),
       input,
     ),
   )
@@ -80,6 +71,8 @@ export const sendDeviceInput = createServerFn({ method: "POST" })
         x2: data.x2,
         y2: data.y2,
         durationMs: data.durationMs,
+        text: data.text,
+        url: data.url,
       },
       { forwardAuth: true },
     );

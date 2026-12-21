@@ -184,7 +184,7 @@ async function endSession(db: ReturnType<typeof admin>, device: { id: string }) 
 async function getInputs(db: ReturnType<typeof admin>, device: { id: string }) {
   const { data: pending } = await db
     .from("session_inputs")
-    .select("id, kind, x, y, x2, y2, duration_ms")
+    .select("id, kind, x, y, x2, y2, duration_ms, text, url")
     .eq("device_id", device.id)
     .is("delivered_at", null)
     .order("created_at", { ascending: true })
@@ -205,6 +205,8 @@ async function getInputs(db: ReturnType<typeof admin>, device: { id: string }) {
       x2: p.x2,
       y2: p.y2,
       durationMs: p.duration_ms,
+      text: p.text,
+      url: p.url,
     })),
   };
 }
