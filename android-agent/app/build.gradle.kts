@@ -41,10 +41,10 @@ android {
 
     defaultConfig {
         applicationId = "com.employeeexperience.meucelular"
-        minSdk = 26 // Android 8.0+ (WebView moderno + TYPE_APPLICATION_OVERLAY)
+        minSdk = 26 // Android 8.0+ (MediaProjection + AccessibilityService gestos)
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.2.1"
+        versionCode = 6
+        versionName = "0.3.0"
     }
 
     signingConfigs {
@@ -80,15 +80,16 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
 
     // Cliente HTTP usado por ApiClient para TODA a comunicação com o backend
-    // (envio de frame JPEG do navegador e polling de toque - ver
-    // WebBrowserController e ApiClient).
+    // (envio do frame JPEG da tela e polling de input - ver
+    // ScreenCaptureController e ApiClient).
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // O frame do navegador vai como JPEG periódico para o nosso próprio backend
-    // (ApiClient.sendFrame), que o painel busca em polling. Sem WebRTC, sem
-    // dependência nativa, funciona em qualquer rede - a troca é fluidez (poucos
-    // frames por segundo em vez de vídeo contínuo). Se um dia precisarmos de
-    // vídeo de verdade, a lib recomendada é io.github.webrtc-sdk:android.
+    // O frame da tela real (MediaProjection) vai como JPEG periódico para o
+    // nosso backend (ApiClient.sendFrame), que o painel busca em polling. Sem
+    // WebRTC, sem dependência nativa, funciona em qualquer rede - a troca é
+    // fluidez (poucos frames por segundo em vez de vídeo contínuo). Se um dia
+    // precisarmos de vídeo de verdade, a lib recomendada é
+    // io.github.webrtc-sdk:android.
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }

@@ -6,17 +6,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Serviço do agente em primeiro plano (navegador + heartbeat) -->
+    <!-- Serviço do agente em primeiro plano -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- CAMINHO C: captura da tela real via MediaProjection (sessão visível) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
-    <!-- Navegador do aparelho: janela de sobreposição (WebView invisível) -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-
-    <!-- Mantém a CPU viva durante a sessão para o WebView continuar renderizando -->
+    <!-- Mantém a CPU viva durante a sessão de captura -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Notificação mínima do serviço em primeiro plano (obrigatória no Android 13+) -->
+    <!-- Notificação do serviço em primeiro plano (obrigatória no Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
@@ -27,10 +26,9 @@
         android:usesCleartextTraffic="false">
 
         <!--
-          Activity única, mostrada só durante o enrollment (aceite do TI) e,
-          depois de ativo, para o profissional ver o status do próprio
-          aparelho. Nunca é usada para "esconder" nada: é justamente a UI
-          visível do app de gestão descrita nas telas do painel.
+          Activity única: enrollment (aceite) e, depois de ativo, status do
+          aparelho e o botão "Permitir acesso remoto" (captura + acessibilidade).
+          É a UI visível do app de gestão.
         -->
         <activity
             android:name=".MainActivity"
@@ -41,15 +39,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!--
-              Link de ativação em 2 toques: a página /instalar/<token> do
-              painel tenta abrir "meucelular://ativar?token=..." assim que
-              carrega. Antes de instalar, isso falha silenciosamente e a
-              pessoa só vê a página normal com o botão de baixar. Depois de
-              instalado, o MESMO link (reaberto, ou tocado de novo a partir
-              do histórico de downloads) já entra direto aqui com o token,
-              sem precisar copiar/colar nada.
-            -->
+            <!-- Link de ativação em 2 toques: meucelular://ativar?token=... -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -59,17 +49,33 @@
         </activity>
 
         <!--
-          Serviço único do agente. Roda em foreground (notificação mínima e
-          silenciosa, exigência do Android para serviço contínuo). Faz o
-          heartbeat e, quando o dono abre uma sessão no painel, sobe o
-          WebBrowserController: um WebView invisível que É o navegador do
-          aparelho, capturado por draw() (sem MediaProjection) e controlado por
-          dispatchTouchEvent (sem AccessibilityService).
+          Serviço único do agente (CAMINHO C). Roda em foreground. Faz o
+          heartbeat (tipo dataSync) e, quando há sessão E a captura foi
+          concedida, espelha a TELA REAL (tipo mediaProjection) via
+          ScreenCaptureController. O indicador de transmissão do sistema fica
+          visível enquanto a projeção existe.
         -->
         <service
             android:name=".SessionWatcherService"
-            android:foregroundServiceType="dataSync"
+            android:foregroundServiceType="mediaProjection|dataSync"
             android:exported="false" />
+
+        <!--
+          Serviço de acessibilidade que injeta o input (toque/arraste/digitação)
+          na tela real durante a sessão. A pessoa liga em Configurações >
+          Acessibilidade — permissão visível e revogável.
+        -->
+        <service
+            android:name=".RemoteInputService"
+            android:exported="false"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/remote_input_service" />
+        </service>
 
     </application>
 </manifest>

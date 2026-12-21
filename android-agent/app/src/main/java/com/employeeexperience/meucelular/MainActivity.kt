@@ -1,8 +1,9 @@
 package com.employeeexperience.meucelular
 
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Intent
-import android.net.Uri
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -14,6 +15,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,17 +28,19 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
 /**
- * Única tela visível do app no aparelho. Antes do enrollment, mostra o
- * campo para colar o link/token de ativação (o mesmo link que aparece no
- * painel web, em /instalar/<token>) e chama de verdade
- * POST /api/public/agent/enroll. Depois de ativado, mostra o status e sobe
- * o SessionWatcherService, que é quem roda o navegador do aparelho
- * (WebBrowserController) quando há sessão, mesmo com o app em segundo plano.
+ * Única tela visível do app. Antes do enrollment, mostra o campo para colar o
+ * link/token de ativação e chama POST /api/public/agent/enroll. Depois de
+ * ativado, mostra o status e o botão "Permitir acesso remoto", que concede as
+ * DUAS permissões do CAMINHO C (decisão de 21/12/2026, ver roadmap.md):
  *
- * No modelo "o celular É o navegador" (20/12/2026) NÃO há mais permissão de
- * captura de tela por sessão. A única permissão de sistema que o acesso
- * remoto exige é "aparecer sobre outros apps" (SYSTEM_ALERT_WINDOW), pedida
- * uma vez no enrollment (ver requestOverlayPermissionIfNeeded).
+ *  1. Captura de tela (MediaProjection) — diálogo do sistema "Começar a
+ *     gravar". O Android passa a mostrar o indicador de transmissão: é o
+ *     consentimento visível que mantém o app dentro das regras do Play Protect.
+ *  2. Acessibilidade (RemoteInputService) — a pessoa liga o serviço em
+ *     Configurações > Acessibilidade para permitir o controle (toque/digitação).
+ *
+ * Não há mais permissão de "aparecer sobre outros apps": o modelo do WebView
+ * invisível foi substituído pelo espelhamento da tela real, visível.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -50,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var inputToken: EditText
     private lateinit var buttonActivate: Button
     private lateinit var textSessionStatus: TextView
+    private lateinit var buttonGrant: Button
     private lateinit var buttonDeactivate: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,9 +69,11 @@ class MainActivity : AppCompatActivity() {
         inputToken = findViewById(R.id.inputToken)
         buttonActivate = findViewById(R.id.buttonActivate)
         textSessionStatus = findViewById(R.id.textSessionStatus)
+        buttonGrant = findViewById(R.id.buttonGrant)
         buttonDeactivate = findViewById(R.id.buttonDeactivate)
 
         buttonActivate.setOnClickListener { onActivateClicked() }
+        buttonGrant.setOnClickListener { onGrantClicked() }
         buttonDeactivate.setOnClickListener { onDeactivateClicked() }
 
         renderEnrollmentState()
@@ -74,20 +81,16 @@ class MainActivity : AppCompatActivity() {
 
         if (deviceStore.isEnrolled) {
             startSessionWatcher()
-            requestOverlayPermissionIfNeeded()
         }
 
         handleActivationDeepLink(intent)
     }
 
-    /**
-     * A página /instalar/<token> copia o link de ativação para a área de
-     * transferência quando a pessoa toca em "Baixar". Ao abrir o app pela
-     * primeira vez, o link já está lá: preenchemos o campo sozinho, para a
-     * pessoa só tocar em "Ativar". Só funciona com o app em primeiro plano
-     * (Android 10+ não deixa app em segundo plano ler a área de transferência),
-     * por isso é feito no foco da janela e não no onCreate.
-     */
+    override fun onResume() {
+        super.onResume()
+        if (deviceStore.isEnrolled) renderEnrollmentState()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) prefillTokenFromClipboard()
@@ -108,8 +111,7 @@ class MainActivity : AppCompatActivity() {
             inputToken.setText(token)
             textStatus.text = "Link de ativação encontrado. Toque em \"Ativar este aparelho\"."
         } catch (e: Exception) {
-            // Área de transferência indisponível: a pessoa ainda pode colar o
-            // link à mão no campo.
+            // Área de transferência indisponível: a pessoa cola o link à mão.
         }
     }
 
@@ -119,19 +121,11 @@ class MainActivity : AppCompatActivity() {
         handleActivationDeepLink(intent)
     }
 
-    /**
-     * Trata "meucelular://ativar?token=..." (ver AndroidManifest.xml). É o
-     * segundo toque do fluxo de 2 toques: a página /instalar/<token> tenta
-     * abrir esse link assim que carrega; se o app já estiver instalado,
-     * cai aqui direto com o token, sem a pessoa precisar copiar/colar nada.
-     * Se já estiver ativado, ignora silenciosamente (nada a fazer de novo).
-     */
     private fun handleActivationDeepLink(intent: Intent?) {
         val uri = intent?.data ?: return
         if (uri.scheme != "meucelular" || uri.host != "ativar") return
         val token = uri.getQueryParameter("token") ?: return
         if (deviceStore.isEnrolled) return
-
         inputToken.setText(token)
         onActivateClicked()
     }
@@ -140,9 +134,12 @@ class MainActivity : AppCompatActivity() {
         if (deviceStore.isEnrolled) {
             groupEnroll.visibility = View.GONE
             groupEnrolled.visibility = View.VISIBLE
-            textStatus.text = "Aparelho ativado e gerenciado pela empresa. O acesso remoto roda " +
-                "em segundo plano; nada do que é acessado aparece nesta tela."
-            textSessionStatus.text = "Consultando o painel a cada 15s. Uma sessão é aberta pelo dono no painel."
+            textStatus.text = "Aparelho ativado e gerenciado pela empresa."
+            textSessionStatus.text = if (isAccessibilityEnabled()) {
+                "Acesso remoto pronto. Toque em \"Permitir acesso remoto\" para iniciar a captura quando o suporte precisar."
+            } else {
+                "Falta habilitar a Acessibilidade. Toque em \"Permitir acesso remoto\"."
+            }
         } else {
             groupEnroll.visibility = View.VISIBLE
             groupEnrolled.visibility = View.GONE
@@ -150,11 +147,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Aceita tanto o link completo (https://.../instalar/TOKEN) quanto só o
-     * token colado. Corta no primeiro caractere que não pode fazer parte do
-     * token (query string, barra final, espaço, texto colado junto).
-     */
     private fun extractToken(input: String): String {
         val trimmed = input.trim()
         val marker = "/instalar/"
@@ -169,19 +161,9 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Cole o link ou token de ativação completo.", Toast.LENGTH_SHORT).show()
             return
         }
-
         proceedToEnroll(token)
     }
 
-    /**
-     * No modelo "o celular É o navegador" o app NÃO pede mais Device Admin /
-     * "dono do aparelho" (decisão de 21/12/2026, ver roadmap.md): aquele fluxo
-     * era o maior gatilho de alerta de stalkerware do Play Store e, num
-     * aparelho já em uso, nem conseguia ser concedido. Comandos administrativos
-     * (bloquear/reiniciar/apagar) voltarão depois só pelo caminho correto de
-     * Android Enterprise. A ativação aqui é só: trocar o token pelo segredo do
-     * aparelho e subir o serviço do agente.
-     */
     private fun proceedToEnroll(token: String) {
         buttonActivate.isEnabled = false
         buttonActivate.text = "Ativando..."
@@ -194,10 +176,6 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, "Aparelho ativado.", Toast.LENGTH_SHORT).show()
                 renderEnrollmentState()
                 startSessionWatcher()
-                // O navegador do aparelho roda numa janela de sobreposição, que
-                // exige a permissão "aparecer sobre outros apps". Pedimos já no
-                // enrollment, uma única vez.
-                requestOverlayPermissionIfNeeded()
             } catch (e: Exception) {
                 val message = when (e) {
                     is UnknownHostException, is SocketTimeoutException, is ConnectException ->
@@ -213,12 +191,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Tenta ativar até 3 vezes quando é falha de rede (internet do celular
-     * oscilando, DNS que não respondeu na hora). Erro de regra do servidor
-     * (token inválido, aparelho já ativado...) não é repetido: é o mesmo
-     * resultado todas as vezes. Roda fora da thread principal.
-     */
     private fun enrollWithRetry(token: String): ApiClient.EnrollResult {
         var lastError: IOException? = null
         for (attempt in 1..3) {
@@ -232,42 +204,74 @@ class MainActivity : AppCompatActivity() {
         throw lastError ?: IOException("Sem conexão")
     }
 
+    // ---- CAMINHO C: conceder captura + acessibilidade ----
+
     /**
-     * O navegador do aparelho é um WebView numa janela de sobreposição
-     * (TYPE_APPLICATION_OVERLAY), que no Android 6+ exige a permissão especial
-     * "aparecer sobre outros apps" (SYSTEM_ALERT_WINDOW). Sem ela, o
-     * WebBrowserController não consegue montar a janela e nenhum frame é
-     * enviado. Não há diálogo de runtime para essa permissão: o caminho
-     * documentado é abrir a tela ACTION_MANAGE_OVERLAY_PERMISSION e a pessoa
-     * liga a chave. Só pedimos se ainda não estiver concedida.
+     * "Permitir acesso remoto": garante a Acessibilidade (abre as configurações
+     * se faltar) e então pede o consentimento de captura de tela. As duas são
+     * visíveis e revogáveis pela pessoa.
      */
-    private fun requestOverlayPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-        if (Settings.canDrawOverlays(this)) return
-        AlertDialog.Builder(this)
-            .setTitle("Falta uma permissão")
-            .setMessage(
-                "Para o acesso remoto funcionar, o app precisa da permissão \"Aparecer sobre " +
-                    "outros apps\". Vamos abrir essa tela — ligue a chave para \"Gestão " +
-                    "Corporativa\" e volte.",
-            )
-            .setPositiveButton("Abrir") { _, _ -> openOverlaySettings() }
-            .setNegativeButton("Agora não", null)
-            .show()
+    private fun onGrantClicked() {
+        if (!isAccessibilityEnabled()) {
+            AlertDialog.Builder(this)
+                .setTitle("Habilitar acessibilidade")
+                .setMessage(
+                    "Para o suporte controlar a tela (toque e digitação), ligue o serviço " +
+                        "\"Gestão Corporativa\" em Acessibilidade. Depois volte e toque de novo " +
+                        "em \"Permitir acesso remoto\".",
+                )
+                .setPositiveButton("Abrir Acessibilidade") { _, _ -> openAccessibilitySettings() }
+                .setNegativeButton("Agora não", null)
+                .show()
+            return
+        }
+        requestScreenCaptureConsent()
     }
 
-    /** Abre a tela do sistema onde se concede "aparecer sobre outros apps". */
-    private fun openOverlaySettings() {
+    private fun requestScreenCaptureConsent() {
         try {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.fromParts("package", packageName, null),
-            )
-            startActivity(intent)
+            val mpm = getSystemService(MediaProjectionManager::class.java)
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQUEST_CODE_CAPTURE)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Não foi possível pedir a permissão de captura: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_CODE_CAPTURE) return
+        if (resultCode == Activity.RESULT_OK && data != null) {
+            val svc = Intent(this, SessionWatcherService::class.java)
+                .putExtra(SessionWatcherService.EXTRA_RESULT_CODE, resultCode)
+                .putExtra(SessionWatcherService.EXTRA_RESULT_DATA, data)
+            ContextCompat.startForegroundService(this, svc)
+            Toast.makeText(
+                this,
+                "Acesso remoto permitido. Enquanto houver sessão, a tela é compartilhada e o indicador do sistema fica visível.",
+                Toast.LENGTH_LONG,
+            ).show()
+        } else {
+            Toast.makeText(this, "Captura de tela não autorizada.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun isAccessibilityEnabled(): Boolean {
+        val expected = "$packageName/${RemoteInputService::class.java.name}"
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        ) ?: return false
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+
+    private fun openAccessibilitySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         } catch (e: Exception) {
             Toast.makeText(
                 this,
-                "Abra manualmente: Configurações > Apps > acesso especial > Aparecer sobre outros apps.",
+                "Abra manualmente: Configurações > Acessibilidade > Gestão Corporativa.",
                 Toast.LENGTH_LONG,
             ).show()
         }
@@ -290,9 +294,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestNotificationPermissionIfNeeded() {
-        // Android 13+ exige permissão explícita para mostrar notificações -
-        // sem ela, o aviso de sessão ativa (o mecanismo de consentimento
-        // visível) não apareceria, então pedimos já na primeira tela.
         if (Build.VERSION.SDK_INT >= 33) {
             ActivityCompat.requestPermissions(
                 this,
@@ -309,5 +310,6 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val REQUEST_CODE_NOTIFICATIONS = 200
+        const val REQUEST_CODE_CAPTURE = 201
     }
 }

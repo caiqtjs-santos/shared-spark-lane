@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Gestão Corporativa</string>
     <string name="notification_channel_session">Sessão de acesso remoto</string>
+    <string name="accessibility_description">Permite que uma sessão de acesso remoto autorizada controle a tela deste aparelho (toque, arraste e digitação) enquanto a sessão estiver ativa. Você pode desligar a qualquer momento.</string>
 </resources>

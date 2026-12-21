@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Config do RemoteInputService (CAMINHO C). Declara que o serviço injeta
+  gestos (canPerformGestures) e lê o conteúdo da janela ativa só o suficiente
+  para escrever no campo em foco (canRetrieveWindowContent). Não observa
+  eventos (accessibilityEventTypes=typeNone): existe só para INJETAR input de
+  uma sessão de acesso consentida.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeNone"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/accessibility_description"
+    android:notificationTimeout="0" />

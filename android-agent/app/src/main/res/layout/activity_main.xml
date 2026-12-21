@@ -72,6 +72,13 @@
             android:text="Sem sessão de acesso remoto ativa" />
 
         <Button
+            android:id="@+id/buttonGrant"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Permitir acesso remoto" />
+
+        <Button
             android:id="@+id/buttonDeactivate"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
